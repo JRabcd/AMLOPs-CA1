@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -168,8 +169,26 @@ def log_model(model) -> None:
             "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"])
 
 
+def make_console_safe() -> None:
+    """Print characters the console can't encode as '?' instead of crashing.
+
+    MLflow prints an emoji link ("View run ...") when each run ends. On Windows, when the output goes to a
+    file or a pipe rather than the terminal, Python encodes it with the ANSI code page (cp1252), that print
+    raises UnicodeEncodeError, and the run fails after the model has been trained.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if encoding.startswith("utf") or not hasattr(stream, "reconfigure"):
+            continue  # UTF-8 can print anything; other objects (e.g. a test runner's capture) are left alone
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
 def connect_mlflow() -> None:
     """Point MLflow at the team server, refusing to fall back silently to a local folder."""
+    make_console_safe()
     load_dotenv()
     uri = os.environ.get("MLFLOW_TRACKING_URI")
     if not uri:

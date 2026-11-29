@@ -129,3 +129,36 @@ def test_matrices_are_built_once_and_shared_between_threads(frame, monkeypatch):
     tc.make_matrices(frame, *parts)
     assert len(calls) == 3
     tc.clear_matrix_cache()
+
+
+def _cp1252_stream():
+    # how Python opens redirected stdout on Windows: ANSI code page with surrogateescape
+    import io
+    return io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="surrogateescape", newline="\n")
+
+
+def test_emoji_crashes_a_cp1252_stream_without_the_fix():
+    # what happens on Windows when output is redirected: MLflow's "View run" line can't be encoded
+    with pytest.raises(UnicodeEncodeError):
+        _cp1252_stream().write("\U0001f3c3 View run")
+
+
+def test_connect_mlflow_makes_redirected_output_safe(tmp_path, monkeypatch):
+    out, err = _cp1252_stream(), _cp1252_stream()
+    monkeypatch.setattr(tc.sys, "stdout", out)
+    monkeypatch.setattr(tc.sys, "stderr", err)
+    monkeypatch.setattr(tc, "load_dotenv", lambda: None)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{(tmp_path / 'm.db').as_posix()}")
+    monkeypatch.chdir(tmp_path)
+    tc.connect_mlflow()
+    for stream in (out, err):
+        stream.write("\U0001f3c3 View run etl_T1_x\n")  # no UnicodeEncodeError any more
+        stream.flush()
+        assert stream.buffer.getvalue().endswith(b"? View run etl_T1_x\n")
+
+
+def test_make_console_safe_ignores_streams_it_cannot_change(monkeypatch):
+    class Plain:  # e.g. a test runner's capture object without reconfigure()
+        encoding = "cp1252"
+    monkeypatch.setattr(tc.sys, "stdout", Plain())
+    tc.make_console_safe()  # must not raise
