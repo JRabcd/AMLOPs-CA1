@@ -13,13 +13,23 @@ Each service is set up with one command once its settings are in place.
 
 ## 0. One-time set-up on the machine that runs the pipeline
 
-Python 3 (the team tests with 3.14), then from the repository folder:
+Python 3.11 or newer (the team tests with 3.14; pandas 3 needs 3.11+), then from the repository folder:
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate            # Windows; on macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+**Using the team's existing database (the usual case):** the RDS instance and its data already exist, so skip
+creating them. Do these three steps in this order:
+
+1. Create `.env` with the team's values ([2. Configuration](#2-configuration)).
+2. Make sure the AWS Learner Lab that holds the database is running (its *Start Lab* light is green).
+3. Run `python -m src.db.check_connection` ([Check it works](#check-it-works)).
+
+To see the existing results without loading anything, run `python -m src.compare_runs` after that. Only run the
+pipeline in section 3 on a real new batch: every batch it loads stays in RDS and MLflow.
 
 ## 1. RDS database
 
@@ -49,6 +59,8 @@ exists is dropped. Table design: [`docs/rds-schema.md`](rds-schema.md).
 
 ### Check it works
 
+Needs `.env` ([2. Configuration](#2-configuration)) and the Learner Lab running.
+
 ```bash
 python -m src.db.check_connection
 ```
@@ -75,12 +87,17 @@ copy .env.example .env            # macOS/Linux: cp .env.example .env
 
 | Setting | Required | What it is | Example |
 |---|---|---|---|
-| `DB_HOST` | yes | RDS endpoint | `spbuy-db.xxxxxxxx.us-east-1.rds.amazonaws.com` |
+| `DB_HOST` | yes | RDS endpoint | `spbuy-db.cpgyysqoa2uu.us-east-1.rds.amazonaws.com` (the team's) |
 | `DB_PORT` | no | MySQL port, default `3306` | `3306` |
 | `DB_USER` | yes | Database user | `admin` |
 | `DB_PASSWORD` | yes | That user's password | |
 | `DB_NAME` | no | Database name, default `spbuy` | `spbuy` |
 | `MLFLOW_TRACKING_URI` | for training | Address of the MLflow server | `http://spbuy-mlflow-group3.us-east-1.elasticbeanstalk.com` |
+
+**Where the team's values are:** `DB_HOST`, `DB_USER` and `DB_PASSWORD` are in section B1 of the Part 2 group
+report, and `MLFLOW_TRACKING_URI` in section C1 (or ask the member who owns the Learner Lab). The endpoint is
+also shown in the AWS console under **RDS → spbuy-db → Connectivity & security**. Copy `DB_HOST` exactly: another
+database with a similar name (for example `spbuy-db` in your own lab) will just time out.
 
 To change a setting, edit `.env` (or the environment variable) and run the command again; no code changes are
 needed. `.env` is in `.gitignore`, so it is never committed. Share it with team members privately.
@@ -134,7 +151,7 @@ Delete `.cache/` (or add `--no-cache`) to force a full download.
 | Message | Likely cause | Fix |
 |---|---|---|
 | `Missing database settings: DB_HOST ...` | `.env` missing or incomplete | Copy `.env.example` to `.env` and fill it in |
-| `Can't reach the server` / error 2003 | AWS Learner Lab stopped, RDS not *Available*, or port 3306 blocked | Start the lab, wait for *Available*, check the security group; some networks block 3306 |
+| `Can't reach the server` / error 2003 (`timed out`) | `DB_HOST` points to a different database, the AWS Learner Lab is stopped, RDS is not *Available*, or port 3306 is blocked | Compare `DB_HOST` with the endpoint in B1 or the RDS console; start the lab and wait for *Available*; check the security group; some networks block 3306 (try another network) |
 | `Wrong user or password` / error 1045 | Wrong `DB_USER` or `DB_PASSWORD` | Correct `.env` |
 | `The database doesn't exist yet` / error 1049 | Tables not created | `python -m src.db.apply_schema` |
 | `Lost connection to MySQL server during query` | Very slow network | Run again; the retraining connection already allows 10 minutes |
